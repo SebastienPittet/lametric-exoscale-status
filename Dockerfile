@@ -4,7 +4,7 @@
 # covered by the CI matrix. `python:3.14-alpine` is a moving tag: every
 # rebuild picks up the latest 3.14.x, and Dependabot proposes newer
 # -alpine majors as they are released.
-FROM python:3.14-alpine
+FROM python:3.15-alpine
 
 # Unbuffered stdout so log collectors see lines immediately; no .pyc
 # churn in the runtime layer.

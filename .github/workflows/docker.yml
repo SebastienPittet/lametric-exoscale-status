@@ -5,8 +5,8 @@ on:
     branches: [ "master" ]
   pull_request:
     branches: [ "master" ]
-  # Nightly rebuild: `python:3.14-alpine` is a moving tag, so even when
-  # the tag string is unchanged the build pulls the latest 3.14.x base.
+  # Nightly rebuild: `python:3.15-alpine` is a moving tag, so even when
+  # the tag string is unchanged the build pulls the latest 3.15.x base.
   schedule:
     - cron: "17 3 * * *"
 

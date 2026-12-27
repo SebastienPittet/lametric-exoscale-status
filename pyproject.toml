@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lametric-exoscale-status"
+description = "Exoscale status page on LaMetric Time clocks"
+readme = "README.md"
+requires-python = ">=3.12"
+dynamic = ["version", "dependencies"]
+
+[project.scripts]
+exoscale-status-notifier = "exoscale_status.notifier:main"
+
+[tool.setuptools]
+packages = ["exoscale_status"]
+package-data = { exoscale_status = ["config.toml"] }
+
+[tool.setuptools.dynamic]
+version = { attr = "exoscale_status.__version__" }
+dependencies = { file = ["requirements.txt"] }
+
+[tool.pytest.ini_options]
+pythonpath = "."
+testpaths = "tests"
+addopts = "-q"
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+# Defaults, plus import order, likely bugs, modern syntax and security checks.
+extend-select = ["I", "B", "UP", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106"]
+"exoscale_status/gunicorn_conf.py" = ["S104"]

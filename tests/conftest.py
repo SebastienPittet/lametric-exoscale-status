@@ -1,58 +1,50 @@
-"""Shared fixtures for the test-suite.
+"""Shared fixtures.
 
-All fixtures follow the public StatusPal API v2 (statuspal.eu/api/v2)
-summary shape: a single payload with services (zones with children, plus
-global services), incidents, maintenances and the status_page block.
+summary.json has the structure of the real StatusPal API, with fewer zones and
+services. At NOW, it contains two incidents, one ongoing maintenance and two
+upcoming ones.
 """
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-FIXTURES = Path(__file__).parent / "fixtures"
+from exoscale_status.config import Config, load_config
+from exoscale_status.models import StatusPage
+from exoscale_status.statuspal import parse_summary
+
+NOW = datetime(2026, 1, 2, 10, 0, tzinfo=UTC)
 
 
-def _fixture(name: str) -> dict[str, object]:
-    payload: dict[str, object] = json.loads(
-        (FIXTURES / name).read_text(encoding="utf-8")
-    )
+@pytest.fixture
+def config() -> Config:
+    return load_config()
+
+
+@pytest.fixture
+def summary() -> dict[str, Any]:
+    """Raw JSON, with several problems in progress."""
+    path = Path(__file__).parent / "fixtures" / "summary.json"
+    payload: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     return payload
 
 
-@pytest.fixture()
-def summary_payload() -> dict[str, object]:
-    return _fixture("summary.json")
+@pytest.fixture
+def page(summary: dict[str, Any]) -> StatusPage:
+    return parse_summary(summary)
 
 
-@pytest.fixture()
-def valid_config_toml(tmp_path: Path) -> Path:
-    """Write a valid config.toml and return its path."""
-    path = tmp_path / "config.toml"
-    path.write_text(
-        """
-[statuspal]
-base_url = "https://statuspal.eu/api/v2"
-status_page_subdomain = "exoscalestatus"
-request_timeout_seconds = 10
-
-[caching]
-ttl_seconds = 30
-
-[lametric-app]
-name = "Exoscale"
-logo = "17776"
-
-[status-logo]
-up = "120"
-minor = "1067"
-major = "124"
-critical = "2715"
-maintenance = "7419"
-unknown = "625"
-tool = "93"
-""",
-        encoding="utf-8",
-    )
-    return path
+@pytest.fixture
+def healthy_page(summary: dict[str, Any]) -> StatusPage:
+    """The same page, on a good day."""
+    for notices in ("incidents", "maintenances", "upcoming_maintenances"):
+        summary[notices] = []
+    summary["status_page"]["current_incident_type"] = None
+    for zone in summary["services"]:
+        for service in zone["children"]:
+            service["current_incident_type"] = None
+    return parse_summary(summary)

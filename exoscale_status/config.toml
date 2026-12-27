@@ -1,0 +1,31 @@
+# Settings of lametric-exoscale-status. Nothing here is secret.
+# To use another file, set the EXOSCALE_STATUS_CONFIG environment variable.
+
+[statuspal]
+# Test page: https://statuspal.eu/api/v2/status_pages/exoscalestatustesting/summary
+url = "https://statuspal.eu/api/v2/status_pages/exoscalestatus/summary"
+timeout_seconds = 5
+cache_seconds = 30
+
+[server]
+log_level = "INFO"
+# Requests allowed per minute, per client IP and per gunicorn worker.
+rate_limit_per_minute = 120
+# Number of reverse proxies in front of the app. With 0, X-Forwarded-For is
+# ignored, so clients cannot forge their IP to escape the rate limit.
+trusted_proxies = 0
+
+[clock]
+title = "Exoscale"
+# Announce upcoming maintenances this many days ahead.
+maintenance_days_ahead = 7
+
+[icons]
+# Icon ids from https://developer.lametric.com/icons
+logo = "17776"
+ok = "120"            # green arrow up
+minor = "1067"        # yellow arrow down
+major = "124"         # red arrow down
+critical = "2715"     # fire
+maintenance = "7419"  # animated red clock
+unknown = "625"       # question mark

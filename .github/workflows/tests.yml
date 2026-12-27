@@ -29,7 +29,7 @@ jobs:
     - name: Install dev dependencies
       run: pip install -r requirements-dev.txt
     - name: ruff check
-      run: ruff check app tests
+      run: ruff check .
 
   typecheck:
     name: Type-check (mypy strict)
@@ -43,8 +43,8 @@ jobs:
         cache: pip
     - name: Install dependencies
       run: pip install -r requirements.txt -r requirements-dev.txt
-    - name: mypy app tests
-      run: mypy app tests
+    - name: mypy exoscale_status tests
+      run: mypy exoscale_status tests
 
   test:
     name: Tests (pytest, Python ${{ matrix.python-version }})
@@ -52,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: [ "3.12", "3.13", "3.14" ]
+        python-version: [ "3.12", "3.13", "3.14", "3.15" ]
     steps:
     - uses: actions/checkout@v7
     - name: Set up Python

@@ -122,3 +122,19 @@ exoscale_status/
 
 `requirements.txt` is the only list of runtime dependencies: the package and the
 image both use it, and Dependabot keeps it up to date.
+
+## Automation
+
+One workflow, [`ci.yml`](.github/workflows/ci.yml):
+
+| When | What |
+| --- | --- |
+| Pull request | Lint, types, tests on each supported Python version, and a real start of the container |
+| Push to `master` | The same, then publication of the image if everything passed |
+| Every night | The same, to pick up the security updates of the base image |
+
+It can also be started by hand from the *Actions* tab. Images are tagged `latest`
+and `sha-<commit>`; their contents (CycloneDX SBOM) are attached to the workflow run.
+
+Dependabot proposes updates of the Python packages, the base image and the
+actions once a month.

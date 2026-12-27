@@ -1,32 +1,13 @@
-# API polled by the clocks:      docker compose up -d
-# Notifier for your own clock:   docker compose --profile notifier up -d notifier
-#                                (put the LAMETRIC_* variables in a .env file)
-
-x-hardened: &hardened
-  image: ghcr.io/sebastienpittet/lametric-exoscale-status:latest
-  build: .
-  restart: unless-stopped
-  init: true
-  read_only: true
-  tmpfs: [/tmp]
-  cap_drop: [ALL]
-  security_opt: ["no-new-privileges:true"]
+# docker compose up -d
 
 services:
   web:
-    <<: *hardened
+    image: ghcr.io/sebastienpittet/lametric-exoscale-status:latest
+    build: .
+    restart: unless-stopped
     ports: ["6000:6000"]
-
-  notifier:
-    <<: *hardened
-    profiles: [notifier]
-    command: python -m exoscale_status.notifier
-    healthcheck:
-      disable: true # it checks the web server, which does not run here
-    environment:
-      LAMETRIC_HOST: ${LAMETRIC_HOST:-}
-      LAMETRIC_API_KEY: ${LAMETRIC_API_KEY:-}
-      LAMETRIC_CERT_SHA256: ${LAMETRIC_CERT_SHA256:-}
-      EXOSCALE_GLOBAL: ${EXOSCALE_GLOBAL:-}
-      EXOSCALE_ZONES: ${EXOSCALE_ZONES:-}
-      EXOSCALE_SERVICES: ${EXOSCALE_SERVICES:-}
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

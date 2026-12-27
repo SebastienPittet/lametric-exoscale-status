@@ -9,9 +9,6 @@ readme = "README.md"
 requires-python = ">=3.12"
 dynamic = ["version", "dependencies"]
 
-[project.scripts]
-exoscale-status-notifier = "exoscale_status.notifier:main"
-
 [tool.setuptools]
 packages = ["exoscale_status"]
 package-data = { exoscale_status = ["config.toml"] }

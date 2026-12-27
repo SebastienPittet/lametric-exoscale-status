@@ -1,216 +1,121 @@
-"""Tests for lib.frames + lib.subscription (TDD)."""
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from dataclasses import replace
 
 import pytest
-from lib.frames import MAX_FRAMES, FramesPayload, build_frames
-from lib.models import (
-    Lifecycle,
-    Notice,
-    NoticeStatus,
-    NoticeType,
-    PageStatus,
-    Service,
-    Status,
-    StatusData,
-    Zone,
-    ZoneService,
+
+from exoscale_status.config import Config
+from exoscale_status.frames import status_frames, unavailable_frames
+from exoscale_status.models import Status, StatusPage
+from exoscale_status.selection import Selection
+from tests.conftest import NOW
+
+HINT = "exoscalestatus.com"
+
+
+def texts(page: StatusPage, config: Config, **settings: str) -> list[str]:
+    """Texts shown to a user with these settings, without the title."""
+    page = Selection.parse(settings).apply(page)
+    return [frame["text"] for frame in status_frames(page, config, NOW)][1:]
+
+
+def test_healthy(healthy_page: StatusPage, config: Config) -> None:
+    assert status_frames(healthy_page, config, NOW) == [
+        {"icon": config.logo, "text": "Exoscale"},
+        {"icon": config.icons[Status.OK], "text": "HEALTHY"},
+    ]
+
+
+def test_problems_then_next_maintenance_then_hint(page: StatusPage, config: Config) -> None:
+    icons = config.icons
+    assert status_frames(page, config, NOW) == [
+        {"icon": config.logo, "text": "Exoscale"},
+        {"icon": icons[Status.MAJOR], "text": "CH-DK-2"},
+        {"icon": icons[Status.MINOR], "text": "2 zones"},
+        {"icon": icons[Status.MAINTENANCE], "text": "Global"},
+        # On 4 January at 23:00 UTC, it is already the 5th in Zurich.
+        {"icon": icons[Status.MAINTENANCE], "text": "05 Jan"},
+        {"icon": config.logo, "text": HINT},
+    ]
+
+
+def test_healthy_selection_despite_problems_elsewhere(page: StatusPage, config: Config) -> None:
+    settings = {"global": "Portal", "zones": "CH-DK-2", "services": "API"}
+    assert texts(page, config, **settings) == ["HEALTHY"]
+
+
+def test_upcoming_maintenance_is_still_healthy(page: StatusPage, config: Config) -> None:
+    settings = {"global": "none", "services": "Concrete AI"}
+    assert texts(page, config, **settings) == ["HEALTHY", "05 Jan", HINT]
+
+
+def test_every_status_has_its_own_icon(config: Config) -> None:
+    """The texts do not tell a major incident from a maintenance: only the icons do."""
+    assert len(set(config.icons.values())) == len(Status)
+
+
+def test_distant_maintenance_is_not_announced(page: StatusPage, config: Config) -> None:
+    settings = {"global": "none", "zones": "CH-GVA-2", "services": "Compute"}
+    assert texts(page, config, **settings) == ["HEALTHY"]
+
+
+def test_service_in_trouble_without_notice(page: StatusPage, config: Config) -> None:
+    page = replace(page, incidents=(), maintenances=())
+    assert texts(page, config) == ["CH-DK-2", "2 zones", HINT]
+
+
+def test_a_zone_is_shown_once_with_its_worst_problem(page: StatusPage, config: Config) -> None:
+    maintenance = replace(page.maintenances[0], service_ids=frozenset({"3", "32"}))
+    page = replace(page, incidents=(), maintenances=(maintenance,))
+    assert status_frames(Selection.parse({"zones": "CH-DK-2"}).apply(page), config, NOW)[1:] == [
+        {"icon": config.icons[Status.MAJOR], "text": "CH-DK-2"},
+        {"icon": config.logo, "text": HINT},
+    ]
+
+
+def test_only_the_affected_zones_count(page: StatusPage, config: Config) -> None:
+    """The incident affects API in one zone, but Compute, not followed, in the other."""
+    incident = replace(page.incidents[0], service_ids=frozenset({"2", "21", "3", "32"}))
+    page = replace(page, incidents=(incident,), maintenances=())
+    assert texts(page, config, services="API") == ["CH-GVA-2", HINT]
+
+
+@pytest.mark.parametrize(
+    ("service_ids", "text"),
+    [({"2"}, "CH-GVA-2"), ({"12"}, "Global"), (set(), "Exoscale")],
 )
-from lib.subscription import Subscription, SubscriptionError, parse_subscription
+def test_place_of_an_incident(
+    page: StatusPage, healthy_page: StatusPage, config: Config, service_ids: set[str], text: str
+) -> None:
+    incident = replace(page.incidents[0], service_ids=frozenset(service_ids))
+    assert texts(replace(healthy_page, incidents=(incident,)), config) == [text, HINT]
 
 
-def make_status_data(
-    zones: tuple[Zone, ...] = (),
-    services: tuple[Service, ...] = (),
-    incidents: tuple[Notice, ...] = (),
-    maintenances: tuple[Notice, ...] = (),
-    page_status: PageStatus = PageStatus.DEGRADED,
-) -> StatusData:
-    return StatusData(
-        page_status=page_status,
-        services=services,
-        zones=zones,
-        incidents=incidents,
-        maintenances=maintenances,
-        fetched_at=datetime.now(UTC),
-    )
+def test_problem_of_a_whole_zone(healthy_page: StatusPage, config: Config) -> None:
+    zone = replace(healthy_page.zones[0], own_status=Status.MAJOR)
+    page = replace(healthy_page, zones=(zone, *healthy_page.zones[1:]))
+    assert texts(page, config) == ["CH-GVA-2", HINT]
+    assert texts(page, config, zones="CH-DK-2") == ["HEALTHY"]
 
 
-def zone(slug: str, name: str, *svcs: Service) -> Zone:
-    return Zone(
-        id=slug,
-        slug=slug,
-        name=name,
-        services=tuple(
-            ZoneService(slug=s.slug, name=s.name, status=s.status) for s in svcs
-        ),
-    )
+def test_problem_of_the_whole_page(healthy_page: StatusPage, config: Config) -> None:
+    page = replace(healthy_page, unexplained_status=Status.MAJOR)
+    assert texts(page, config) == ["Exoscale", HINT]
 
 
-def svc(slug: str, name: str, status: Status) -> Service:
-    return Service(id=slug, slug=slug, name=name, status=status)
+def test_wrong_settings(healthy_page: StatusPage, config: Config) -> None:
+    assert texts(healthy_page, config, zones="none", **{"global": "none"}) == ["Check settings"]
+    frames = status_frames(healthy_page, config, NOW, ["atlantis", "mars"])
+    assert [f["text"] for f in frames] == ["Exoscale", "Check settings", "HEALTHY"]
 
 
-def notice(
-    title: str,
-    lifecycle: str = "active",
-    notice_type: str = "incident",
-    starts_at: str | None = "2026-01-05T02:00:00Z",
-    severity: str | None = None,
-) -> Notice:
-    return Notice(
-        id=title,
-        notice_type=NoticeType(notice_type),
-        title=title,
-        status=NoticeStatus.INVESTIGATING,
-        severity=severity,
-        lifecycle=Lifecycle(lifecycle),
-        starts_at=starts_at,
-        ends_at=None,
-        description="",
-    )
+def test_unavailable(config: Config) -> None:
+    assert [f["text"] for f in unavailable_frames(config)] == ["Exoscale", "No data", HINT]
 
 
-ICONS: dict[str, str] = {
-    "up": "120",
-    "down-minor": "1067",
-    "down-major": "124",
-    "down-fire": "2715",
-    "scheduled": "7419",
-    "no-status": "625",
-    "tool": "93",
-}
-
-
-def frame_texts(frames: FramesPayload) -> list[str]:
-    return [frame["text"] for frame in frames["frames"]]
-
-
-# ---------------- frames ----------------
-
-def test_healthy_shows_single_frame() -> None:
-    data = make_status_data(page_status=PageStatus.OPERATIONAL)
-    frames = build_frames(data, "Exoscale", "17776", ICONS, Subscription())
-    texts = frame_texts(frames)
-    assert texts[0] == "Exoscale"
-    assert texts[1] == "HEALTHY"
-    assert len(texts) == 2
-
-
-def test_incident_frames_use_zone_service_status() -> None:
-    data = make_status_data(zones=(
-        zone("ch-dk-2", "CH-DK-2", svc("compute", "Compute", Status.MAJOR)),
-    ))
-    frames = build_frames(data, "Exoscale", "17776", ICONS, Subscription())
-    texts = frame_texts(frames)
-    assert "CH-DK-2 Compute" in texts
-    frame = next(f for f in frames["frames"] if f["text"] == "CH-DK-2 Compute")
-    assert frame["icon"] == "124"
-
-
-def test_critical_and_maintenance_icons() -> None:
-    data = make_status_data(
-        zones=(zone("de-fra-1", "DE-FRA-1",
-                    svc("skl", "SKS", Status.CRITICAL),
-                    svc("sos", "SOS", Status.MAINTENANCE)),),
-        maintenances=(notice("SOS window", "pending", "maintenance"),),
-    )
-    frames = build_frames(data, "Exoscale", "17776", ICONS, Subscription())
-    by_text = {f["text"]: f["icon"] for f in frames["frames"]}
-    assert by_text["DE-FRA-1 SKS"] == "2715"
-    assert by_text["DE-FRA-1 SOS"] == "7419"
-    assert any("SOS window" in t for t in frame_texts(frames))
-
-
-def test_unknown_status_icon() -> None:
-    data = make_status_data(zones=(
-        zone("x", "X", svc("a", "A", Status.UNKNOWN)),
-    ))
-    frames = build_frames(data, "Exoscale", "17776", ICONS, Subscription())
-    frame = next(f for f in frames["frames"] if f["text"] == "X A")
-    assert frame["icon"] == "625"
-
-
-def test_frame_cap_with_overflow_notice() -> None:
-    zones = tuple(
-        zone(f"z{i:02d}", f"Z{i:02d}", svc(f"s{i}", f"S{i}", Status.MAJOR))
-        for i in range(30)
-    )
-    data = make_status_data(zones=zones)
-    frames = build_frames(data, "Exoscale", "17776", ICONS, Subscription())
-    assert len(frames["frames"]) <= MAX_FRAMES
-    assert "more" in frame_texts(frames)[-1]
-
-
-def test_unavailable_data() -> None:
-    data = StatusData(
-        page_status=PageStatus.UNKNOWN,
-        services=(),
-        zones=(),
-        incidents=(),
-        maintenances=(),
-        fetched_at=None,
-    )
-    frames = build_frames(data, "Exoscale", "17776", ICONS, Subscription())
-    assert frame_texts(frames)[-1] == "Status unavailable"
-
-
-def test_subscription_zones_filter() -> None:
-    data = make_status_data(zones=(
-        zone("ch-gva-2", "CH-GVA-2", svc("api", "API", Status.MINOR)),
-        zone("ch-dk-2", "CH-DK-2", svc("compute", "Compute", Status.MAJOR)),
-    ))
-    sub = Subscription(zones=frozenset({"ch-gva-2"}), services=frozenset())
-    frames = build_frames(data, "Exoscale", "17776", ICONS, sub)
-    assert "CH-GVA-2 API" in frame_texts(frames)
-    assert not any("CH-DK-2" in t for t in frame_texts(frames))
-
-
-def test_subscription_services_filter() -> None:
-    data = make_status_data(zones=(
-        zone("ch-dk-2", "CH-DK-2",
-             svc("compute", "Compute", Status.MAJOR),
-             svc("api", "API", Status.MINOR)),
-    ))
-    sub = Subscription(zones=frozenset(), services=frozenset({"compute"}))
-    frames = build_frames(data, "Exoscale", "17776", ICONS, sub)
-    assert "CH-DK-2 Compute" in frame_texts(frames)
-    assert not any("API" in t for t in frame_texts(frames))
-
-
-def test_subscription_no_match() -> None:
-    data = make_status_data(zones=(
-        zone("ch-dk-2", "CH-DK-2", svc("compute", "Compute", Status.MAJOR)),
-    ))
-    sub = Subscription(zones=frozenset({"nope"}), services=frozenset())
-    frames = build_frames(data, "Exoscale", "17776", ICONS, sub)
-    assert frame_texts(frames)[-1] == "No subscribed services matched"
-
-
-# ---------------- subscription ----------------
-
-def test_parse_subscription_comma_and_case() -> None:
-    sub = parse_subscription({"zones": "CH-GVA-2,ch-dk-2", "services": "Compute,API"})
-    assert sub.zones == frozenset({"ch-gva-2", "ch-dk-2"})
-    assert sub.services == frozenset({"compute", "api"})
-
-
-def test_parse_subscription_list_values() -> None:
-    sub = parse_subscription({"zones": ["A", "B"]})
-    assert sub.zones == frozenset({"a", "b"})
-
-
-def test_parse_subscription_empty() -> None:
-    sub = parse_subscription({})
-    assert sub.zones == frozenset() and sub.services == frozenset()
-
-
-def test_parse_subscription_invalid_chars() -> None:
-    with pytest.raises(SubscriptionError):
-        parse_subscription({"zones": "bad;rm"})
-
-
-def test_parse_subscription_too_many_tokens() -> None:
-    with pytest.raises(SubscriptionError):
-        parse_subscription({"zones": ",".join(f"z{i}" for i in range(21))})
+def test_texts_stay_short(page: StatusPage, config: Config) -> None:
+    zones = tuple(replace(zone, name="A-VERY-LONG-ZONE-NAME") for zone in page.zones[:1])
+    page = replace(page, zones=zones, incidents=page.incidents * 20)
+    shown = texts(page, config)
+    assert max(len(text) for text in shown) <= 18
+    assert len(shown) <= 6

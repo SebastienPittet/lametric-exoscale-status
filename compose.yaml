@@ -1,0 +1,13 @@
+# docker compose up -d
+
+services:
+  web:
+    image: ghcr.io/sebastienpittet/lametric-exoscale-status:latest
+    build: .
+    restart: unless-stopped
+    ports: ["6000:6000"]
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

@@ -1,23 +1,33 @@
+# One pull request per month and per ecosystem. The cooldown leaves time for a
+# broken or malicious release to be noticed before it is proposed here.
 version: 2
 updates:
-  # Python dependencies (requirements.txt / requirements-dev.txt)
-  - package-ecosystem: "pip"
-    directory: "/"
+  # requirements.txt and requirements-dev.txt
+  - package-ecosystem: pip
+    directory: /
     schedule:
-      interval: "weekly"
+      interval: monthly
+    cooldown:
+      default-days: 7
     groups:
       python:
-        patterns:
-          - "*"
+        patterns: ["*"]
 
-  # Base image tag in the Dockerfile (python:3.14-alpine -> 3.15-alpine, ...)
-  - package-ecosystem: "docker"
-    directory: "/"
+  # Python version of the Dockerfile
+  - package-ecosystem: docker
+    directory: /
     schedule:
-      interval: "monthly"
+      interval: monthly
+    cooldown:
+      default-days: 7
 
-  # GitHub Actions used by the workflows
-  - package-ecosystem: "github-actions"
-    directory: "/.github/workflows"
+  # Actions of the workflows, pinned to a commit
+  - package-ecosystem: github-actions
+    directory: /
     schedule:
-      interval: "monthly"
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

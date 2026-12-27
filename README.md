@@ -1,170 +1,153 @@
 # lametric-exoscale-status
 
-A small Flask API that displays the status of [Exoscale](https://www.exoscale.com)
-on a [LaMetric Time](https://www.lametric.com/) clock. It reads the status of
-Exoscale services from the [StatusPal](https://statuspal.eu) public API
-(v2, open data — no authentication required) and serves it to the clock as
-JSON frames.
+Shows the [Exoscale status page](https://exoscalestatus.com) on
+[LaMetric Time](https://www.lametric.com/) clocks: incidents, ongoing
+maintenances and upcoming maintenances. Each user chooses the global services,
+zones and services to follow.
 
-For users who only want the clock app, install
-[**Exoscale status**](https://apps.lametric.com/apps/exoscale_status/5807)
-on your device — it just works.
+Only want the clock app? Install
+[**Exoscale status**](https://apps.lametric.com/apps/exoscale_status/5807).
 
-## Architecture
+The project is a small web API, polled by the clocks that installed the app.
 
+## Web API
+
+| Endpoint | Content |
+| --- | --- |
+| `GET /api/v1/` | Frames displayed by the clock |
+| `GET /api/v1/options` | Names accepted by each setting |
+| `GET /api/v1/status` | Summary: overall status and counters |
+| `GET /api/v1/zones` | Zones and their services |
+| `GET /api/v1/services` | Global services |
+| `GET /api/v1/incidents` | Active incidents |
+| `GET /api/v1/maintenances` | Ongoing and upcoming maintenances |
+| `GET /healthz` | Liveness probe |
+
+### Settings
+
+All `/api/v1/` endpoints except `options` accept these query parameters:
+
+| Parameter | Selects | Example |
+| --- | --- | --- |
+| `global` | Global services | `Portal,DNS` |
+| `zones` | Datacenters | `CH-GVA-2,DE-FRA-1` |
+| `services` | Services, within the selected zones | `Compute,Object Storage SOS` |
+
+- Values are comma-separated names, as listed by `/api/v1/options`. Case does
+  not matter, and `object-storage-sos` works too.
+- Empty or missing means **everything**; `none` means **nothing**.
+- Without the `global` parameter, `services` may also name global services: this
+  keeps clocks installed before `global` existed working.
+- A name that does not exist shows `Check settings` on the clock.
+
+`/api/v1/?global=none&zones=CH-GVA-2&services=Compute` only follows Compute in
+Geneva.
+
+### What the clock shows
+
+The screen is small, so the icon tells what happens and the text only tells
+where, or when. The details are on the [status page](https://exoscalestatus.com).
+
+| Icon | Text | Meaning |
+| --- | --- | --- |
+| Green arrow up | `HEALTHY` | No incident in what the user follows |
+| Fire | `CH-DK-2` | Critical incident |
+| Red arrow down | `CH-DK-2` | Major incident |
+| Yellow arrow down | `CH-DK-2` | Minor incident |
+| Tools | `CH-DK-2` | Ongoing maintenance |
+| Tools | `05 Jan` | Next maintenance planned within 7 days |
+| Exoscale | `exoscalestatus.com` | Shown last, when there is an incident or a maintenance |
+| Question mark | `Check settings` | A setting names something that does not exist, or selects nothing |
+| Question mark | `No data` | StatusPal cannot be reached |
+
+The place is a zone, `Global` for the global services, `3 zones` when there are
+several, or `Exoscale` when StatusPal does not tell where.
+A zone appears once, with its most severe problem.
+
+### LaMetric app
+
+In the [developer portal](https://developer.lametric.com), create an *Indicator
+app* with the *Poll* communication type and the URL `https://<your host>/api/v1/`.
+Add three user options whose ids are exactly `global`, `zones` and `services`,
+and offer the names listed by `/api/v1/options`. LaMetric adds the choices of
+each user to the URL.
+
+## Deployment
+
+### Container
+
+```sh
+docker compose up -d    # port 6000
 ```
-app/
-├── app.py                  # Flask application factory + routes
-├── config.toml             # static configuration
-├── gunicorn.conf.py        # hardened gunicorn settings
-└── lib/
-    ├── models.py           # domain models (Status, Service, Zone, Notice, StatusData)
-    ├── configuration.py    # TOML config loading (typed, validated)
-    ├── statuspal_parser.py # StatusPal v2 public summary payload -> domain models
-    ├── statuspal_client.py # HTTP client with retry/backoff (public open-data API)
-    ├── cache.py            # TtlCache + single-flight CachedFetch
-    ├── subscription.py     # parsing of the ?zones= / ?services= parameters
-    ├── security.py         # security headers + sliding-window rate limiter
-    └── frames.py           # StatusData -> LAMETRIC frames
-```
 
-Data flow: `StatusPalClient.fetch_status_data()` fetches the public v2
-summary (page status, services, zones, incidents and maintenances) in a
-single request, parses it into `StatusData`, and caches the result for
-30 s (single-flight). The clock polls `GET /api/v1/`, which turns the
-snapshot into frames (icon + text).
+The multi-arch image (`amd64`, `arm64`) is published as
+`ghcr.io/sebastienpittet/lametric-exoscale-status`.
 
-## Public endpoints
+### Python application
 
-| Endpoint            | Description                                          |
-| ------------------- | ---------------------------------------------------- |
-| `GET /`             | API description, version, subscription documentation |
-| `GET /healthz`      | Liveness probe (`{"status": "ok"}`)                   |
-| `GET /api/v1/`      | LAMETRIC frames for the clock                        |
-| `GET /api/v1/status`| Aggregated status (current status, impacted count, incidents, maintenances) |
-| `GET /api/v1/zones` | Per-zone (container) status and services             |
-| `GET /api/v1/services` | Global services list                               |
-| `GET /api/v1/incidents`    | Active incidents                                     |
-| `GET /api/v1/maintenances` | Pending / in-progress maintenances                 |
-
-When the upstream StatusPal API is unavailable, `/api/v1/` still answers
-`200` with a `Status unavailable` frame so the clock keeps displaying
-something, while the JSON endpoints answer
-`503 {"error": "upstream_unavailable"}`.
-
-## LAMETRIC subscription
-
-`GET /api/v1/` accepts two optional query parameters to limit what is shown:
-
-| Parameter  | Values                                                              |
-| ---------- | ------------------------------------------------------------------- |
-| `zones`    | comma-separated zone slugs, e.g. `CH-GVA-2,CH-DK-2`                 |
-| `services` | comma-separated service slugs or names, e.g. `Compute,API`          |
-
-Example: `https://host/api/v1/?zones=CH-GVA-2&services=Compute,API`
-
-Values are case-insensitive; malformed values or more than 20 values per
-parameter return `400`.
-
-## Configuration
-
-Static settings live in `app/config.toml`: StatusPal base URL and subdomain,
-request timeout, cache TTL, rate limit, log level, LAMETRIC app name/logo
-and the status icons.
-
-The StatusPal API (v2) is public open data: **no API key is used**. The
-client sends no credentials at all — not even when the environment could
-provide one — and the configuration model has no key field to fill.
-
-## Security
-
-- Sliding-window rate limit per client IP (default 120 req/min, `429` when exceeded)
-- 30 s response cache, single-flight upstream fetch (no request storms)
-- Security headers on every response (`nosniff`, `DENY`, `no-referrer`, `no-store`)
-- Public API only: no credentials anywhere (environment, config, repository)
-- Hardened gunicorn (request line/field size and count limits, worker recycling)
-- Docker image runs as a non-root user
-- JSON-only error handlers (no traceback leakage)
-
-## Development
+Python 3.12 or later:
 
 ```sh
 python3 -m venv .venv
+.venv/bin/pip install .
+.venv/bin/gunicorn -c python:exoscale_status.gunicorn_conf
+```
+
+### Configuration
+
+[`exoscale_status/config.toml`](exoscale_status/config.toml) documents every
+setting. To change some, copy it and set `EXOSCALE_STATUS_CONFIG` to the path of
+your copy.
+
+**Behind a reverse proxy, set `trusted_proxies`** (usually to `1`). Otherwise all
+the clocks appear to have the IP address of the proxy and share one rate limit.
+
+## Security
+
+- No credentials anywhere: StatusPal is open data.
+- Rate limit per client; `X-Forwarded-For` is ignored unless `trusted_proxies` is set.
+- One StatusPal request per 30 s and per worker, whatever the number of clocks.
+- User settings are reduced to `a-z`, `0-9` and `-` before any use.
+- Errors are JSON without internal details; security headers on every response.
+- The container runs unprivileged and cannot modify its code; `compose.yaml` also
+  makes it read-only and drops all capabilities.
+
+## Development
+
+```
+exoscale_status/
+├── models.py         Status, Service, Zone, Notice, StatusPage
+├── statuspal.py      downloads the StatusPal summary → StatusPage
+├── cache.py          shares one download between the clocks
+├── selection.py      user settings; StatusPage → the part the user follows
+├── frames.py         StatusPage → frames of the clock
+├── web.py            web API
+├── security.py       rate limit and security headers
+├── config.py, config.toml, gunicorn_conf.py
+```
+
+```sh
 .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
-
-.venv/bin/pytest -q
-.venv/bin/ruff check app tests
-.venv/bin/mypy app tests
+.venv/bin/pytest
+.venv/bin/ruff check .
+.venv/bin/mypy exoscale_status tests
 ```
 
-The codebase is strongly typed: domain models are frozen dataclasses backed
-by closed-set `Enum`s, the JSON boundary is `object` with explicit narrowing
-helpers, and all modules are checked with `mypy --strict` (see `mypy.ini`).
-No `Any` leaks across module boundaries.
+`requirements.txt` is the only list of runtime dependencies: the package and the
+image both use it, and Dependabot keeps it up to date.
 
-## Running the app
+## Automation
 
-The application modules use `app/` as their working directory, so start
-gunicorn from inside it:
+One workflow, [`ci.yml`](.github/workflows/ci.yml):
 
-```sh
-cd app
-../.venv/bin/gunicorn -c gunicorn.conf.py app:app
-```
+| When | What |
+| --- | --- |
+| Pull request | Lint, types, tests on each supported Python version, and a real start of the container |
+| Push to `master` | The same, then publication of the image if everything passed |
+| Every night | The same, to pick up the security updates of the base image |
 
-Then check it:
+It can also be started by hand from the *Actions* tab. Images are tagged `latest`
+and `sha-<commit>`; their contents (CycloneDX SBOM) are attached to the workflow run.
 
-```sh
-curl http://127.0.0.1:6000/healthz
-curl http://127.0.0.1:6000/api/v1/status
-```
-
-## Docker
-
-```sh
-docker build -t lametric-exoscale-status .
-docker run --rm -p 6000:6000 lametric-exoscale-status
-```
-
-The image is built on `python:3.14-alpine` (single stage, ~70 MB), runs as
-a non-root user, listens on port `6000` and performs a `wget` health check
-against `/healthz`. All runtime dependencies ship as musllinux wheels, so
-no build toolchain is needed inside the image — a multi-stage build would
-not make it lighter.
-
-### Keeping the image up to date
-
-- **Dependabot** (`.github/dependabot.yml`) opens PRs for:
-  - `pip` — newer versions in `requirements.txt` / `requirements-dev.txt` (daily)
-  - `docker` — newer base image tags in the Dockerfile (e.g. `python:3.15-alpine`)
-  - `github-actions` — newer versions of the workflow actions
-- **`docker.yml`** rebuilds the image nightly (03:17 UTC). Because
-  `python:3.14-alpine` is a *moving* tag, the nightly build picks up the
-  latest 3.14.x security/base updates even when Dependabot has nothing
-  to propose.
-
-The image is published to GitHub Container Registry as
-`ghcr.io/<owner>/lametric-exoscale-status` with `latest` and
-`sha-<commit>` tags (multi-arch: `amd64` + `arm64`).
-
-## CI (GitHub Actions)
-
-Three workflows:
-
-- **`tests.yml`** — on push / PR to `master`, parallel jobs, all using
-  the pinned dependencies:
-  - `lint`: `ruff check app tests`
-  - `typecheck`: `mypy app tests` (strict)
-  - `test`: `pytest` on a Python 3.12 / 3.13 / 3.14 matrix
-- **`size-label.yml`** — labels each PR with `size/XS`, `size/S`, `size/M`,
-  `size/L`, `size/XL`, `size/XXL` (line-count based, Kubernetes-style) via
-  [`pascalgn/size-label-action`](https://github.com/pascalgn/size-label-action)
-- **`docker.yml`** — builds the Docker image (multi-arch) on PRs (verify
-  only), and on `master` pushes it to GHCR; also runs a nightly rebuild
-  so the image tracks the latest `python:3.14-alpine` base (see
-  [Keeping the image up to date](#keeping-the-image-up-to-date)).
-
-## Contributing
-
-Pull requests are welcome — tests are the specification, please keep them
-green (`pytest` + `ruff check app tests` + `mypy app tests`).
+Dependabot proposes updates of the Python packages, the base image and the
+actions once a month.

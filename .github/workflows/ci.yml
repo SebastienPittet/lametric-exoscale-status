@@ -34,6 +34,7 @@ jobs:
         with:
           python-version: "3.12" # the oldest supported version
           cache: pip
+          cache-dependency-path: requirements*.txt
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: ruff check .
       - run: mypy exoscale_status tests
@@ -54,6 +55,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
+          cache-dependency-path: requirements*.txt
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: pytest
 
@@ -76,7 +78,7 @@ jobs:
   publish:
     name: Publish image
     needs: [quality, tests, image]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

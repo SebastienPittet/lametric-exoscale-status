@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
-from exoscale_status.models import GLOBAL_GROUP, Notice, StatusPage, slugify
+from exoscale_status.models import Notice, StatusPage, slugify
 
 NOTHING = "none"
 
@@ -84,7 +84,7 @@ class Selection:
         zones = {zone.slug for zone in page.zones}
         services = {s.slug for zone in page.zones for s in zone.services}
         if self.global_services is None:
-            zones.add(slugify(GLOBAL_GROUP))
+            zones.add("global")
             services |= global_services
         return sorted(
             self._global_choice(page).unknown(global_services)

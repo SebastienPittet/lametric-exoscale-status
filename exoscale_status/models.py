@@ -8,9 +8,6 @@ from datetime import datetime
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
-#: Top-level entry of StatusPal that groups the services not tied to a zone.
-GLOBAL_GROUP = "Global"
-
 
 class Status(StrEnum):
     """Status of a service or a notice, from the least to the most severe."""
@@ -30,6 +27,14 @@ class Status(StrEnum):
 def worst(statuses: Iterable[Status]) -> Status:
     """Return the most severe status (OK when there is none)."""
     return max(statuses, key=lambda status: status.severity, default=Status.OK)
+
+
+def unexplained(status: Status, causes: Iterable[Status]) -> Status:
+    """Return the status, or OK if one of its causes is at least as severe.
+
+    So an outage explains a minor problem, but a maintenance does not explain an outage.
+    """
+    return status if status.severity > worst(causes).severity else Status.OK
 
 
 def slugify(name: str) -> str:
@@ -89,13 +94,6 @@ class Notice:
 
     def is_upcoming(self, now: datetime) -> bool:
         return self.starts_at is not None and self.starts_at > now
-
-    def explains(self, status: Status, ids: frozenset[str]) -> bool:
-        """Tell whether this notice accounts for the status of a service or zone.
-
-        A maintenance does not explain an outage: it must be at least as severe.
-        """
-        return bool(self.service_ids & ids) and self.status.severity >= status.severity
 
 
 @dataclass(frozen=True)

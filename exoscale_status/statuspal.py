@@ -5,7 +5,6 @@ The API is open data: no credentials are needed, and none are sent.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -16,9 +15,12 @@ from urllib3 import Retry
 
 from exoscale_status import __version__
 from exoscale_status.config import Config
-from exoscale_status.models import GLOBAL_GROUP, Notice, Service, Status, StatusPage, Zone, worst
+from exoscale_status.models import Notice, Service, Status, StatusPage, Zone, unexplained, worst
 
 logger = logging.getLogger(__name__)
+
+#: Top-level entry that groups the services not tied to a zone.
+GLOBAL_GROUP = "Global"
 
 #: StatusPal incident types; anything else is reported as UNKNOWN.
 STATUS_BY_TYPE = {
@@ -88,26 +90,29 @@ def parse_summary(payload: Json) -> StatusPage:
 
     global_services: list[Service] = []
     zones: list[Zone] = []
-    unexplained = Status.OK
+    group_status = Status.OK
     for entry in payload["services"]:
         children = tuple(_parse_service(child) for child in entry.get("children") or ())
-        own_status = _unexplained_status(entry, children, current)
+        own_status = unexplained(
+            _parse_status(entry["current_incident_type"]),
+            [
+                *(child.status for child in children),
+                *(n.status for n in current if str(entry["id"]) in n.service_ids),
+            ],
+        )
         if entry["name"] == GLOBAL_GROUP:
             global_services.extend(children)
-            unexplained = own_status
+            group_status = own_status
         elif children:
             zones.append(Zone(str(entry["id"]), entry["name"], children, own_status))
         else:
             global_services.append(_parse_service(entry))
 
     page = payload["status_page"]
-    page_status = _parse_status(page["current_incident_type"])
-    known = worst(
-        item.status for items in (global_services, zones, current) for item in items
+    page_status = unexplained(
+        _parse_status(page["current_incident_type"]),
+        (item.status for items in (global_services, zones, current) for item in items),
     )
-    if page_status.severity > known.severity:
-        unexplained = worst([unexplained, page_status])
-
     return StatusPage(
         time_zone=ZoneInfo(page.get("time_zone") or "UTC"),
         fetched_at=now,
@@ -115,24 +120,12 @@ def parse_summary(payload: Json) -> StatusPage:
         zones=tuple(zones),
         incidents=tuple(n for n in notices if n.status is not Status.MAINTENANCE),
         maintenances=tuple(n for n in notices if n.status is Status.MAINTENANCE),
-        unexplained_status=unexplained,
+        unexplained_status=worst([group_status, page_status]),
     )
 
 
 def _parse_status(incident_type: str | None) -> Status:
     return STATUS_BY_TYPE.get(incident_type, Status.UNKNOWN)
-
-
-def _unexplained_status(
-    entry: Json, children: Sequence[Service], notices: Sequence[Notice]
-) -> Status:
-    """Status of a zone or group, or OK if a service or a notice accounts for it."""
-    status = _parse_status(entry["current_incident_type"])
-    if status.severity <= worst(child.status for child in children).severity:
-        return Status.OK
-    if any(notice.explains(status, frozenset([str(entry["id"])])) for notice in notices):
-        return Status.OK
-    return status
 
 
 def _parse_service(raw: Json) -> Service:

@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from typing import TypedDict
 
 from exoscale_status.config import Config
-from exoscale_status.models import Notice, Status, StatusPage
+from exoscale_status.models import Notice, Status, StatusPage, unexplained
 
 MAX_FRAMES = 15
 MAX_TEXT_LENGTH = 80
@@ -34,30 +34,26 @@ def status_frames(
 ) -> list[Frame]:
     """Frames describing the page selected by a user, the most urgent first."""
     icons = config.icons
+    ongoing = [notice for notice in page.maintenances if not notice.is_upcoming(now)]
     problems = [
         *_incident_frames(page, icons),
-        *_unexplained_frames(page, icons, now),
-        *_ongoing_maintenance_frames(page, icons, now),
+        *_unexplained_frames(page, icons, [*page.incidents, *ongoing]),
+        *(_frame(icons[Status.MAINTENANCE], f"Ongoing: {describe(n, page)}") for n in ongoing),
     ]
     if not page.services:
         problems.append(_frame(icons[Status.UNKNOWN], "Nothing selected"))
 
-    warnings = []
+    frames = [_frame(config.logo, config.title)]
     if unknown_names:  # a single frame, to leave room for the incidents
-        warnings.append(
-            _frame(icons[Status.UNKNOWN], f"Unknown setting: {', '.join(unknown_names)}")
-        )
+        text = f"Unknown setting: {', '.join(unknown_names)}"
+        frames.append(_frame(icons[Status.UNKNOWN], text))
+    frames += problems or [_frame(icons[Status.OK], "HEALTHY")]
+    frames += _upcoming_maintenance_frames(page, config, now)
 
-    frames = [
-        *warnings,
-        *(problems or [_frame(icons[Status.OK], "HEALTHY")]),
-        *_upcoming_maintenance_frames(page, config, now),
-    ]
-    room = MAX_FRAMES - 1  # the first frame is the title
-    if len(frames) > room:
-        hidden = len(frames) - room + 1
-        frames[room - 1 :] = [_frame(icons[Status.UNKNOWN], f"+{hidden} more")]
-    return [_frame(config.logo, config.title), *frames]
+    if len(frames) > MAX_FRAMES:
+        hidden = len(frames) - MAX_FRAMES + 1
+        frames[MAX_FRAMES - 1 :] = [_frame(icons[Status.UNKNOWN], f"+{hidden} more")]
+    return frames
 
 
 def describe(notice: Notice, page: StatusPage) -> str:
@@ -88,22 +84,11 @@ def _incident_frames(page: StatusPage, icons: dict[Status, str]) -> list[Frame]:
     return [_frame(icons[n.status], describe(n, page)) for n in incidents]
 
 
-def _ongoing_maintenance_frames(
-    page: StatusPage, icons: dict[Status, str], now: datetime
-) -> list[Frame]:
-    return [
-        _frame(icons[Status.MAINTENANCE], f"Ongoing: {describe(notice, page)}")
-        for notice in page.maintenances
-        if not notice.is_upcoming(now)
-    ]
-
-
 def _unexplained_frames(
-    page: StatusPage, icons: dict[Status, str], now: datetime
+    page: StatusPage, icons: dict[Status, str], current: Sequence[Notice]
 ) -> list[Frame]:
     """Problems that no current notice explains."""
-    current = [*page.incidents, *(n for n in page.maintenances if not n.is_upcoming(now))]
-    named_services = [
+    services = [
         *((service.name, service) for service in page.global_services),
         *(
             (f"{zone.name} {service.name}", service)
@@ -115,9 +100,8 @@ def _unexplained_frames(
         (f"Status: {page.unexplained_status}", page.unexplained_status),
         *((zone.name, zone.own_status) for zone in page.zones),
         *(
-            (name, service.status)
-            for name, service in named_services
-            if not any(notice.explains(service.status, service.ids) for notice in current)
+            (name, unexplained(s.status, (n.status for n in current if n.service_ids & s.ids)))
+            for name, s in services
         ),
     ]
     return [_frame(icons[status], text) for text, status in problems if status is not Status.OK]

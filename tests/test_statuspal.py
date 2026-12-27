@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 import requests
@@ -54,30 +55,20 @@ def test_unrecognized_incident_is_never_ok(
     assert parse_summary(summary).incidents[0].status is Status.UNKNOWN
 
 
-def _healthy(summary: dict[str, Any]) -> dict[str, Any]:
-    for notices in ("incidents", "maintenances", "upcoming_maintenances"):
-        summary[notices] = []
-    summary["status_page"]["current_incident_type"] = None
-    for entry in summary["services"]:
-        for service in entry["children"]:
-            service["current_incident_type"] = None
-    return summary
-
-
-def test_problem_reported_only_on_a_zone(summary: dict[str, Any]) -> None:
-    _healthy(summary)["services"][1]["current_incident_type"] = "major"
-    summary["status_page"]["current_incident_type"] = "major"
-    page = parse_summary(summary)
+def test_problem_reported_only_on_a_zone(healthy_summary: dict[str, Any]) -> None:
+    healthy_summary["services"][1]["current_incident_type"] = "major"
+    healthy_summary["status_page"]["current_incident_type"] = "major"
+    page = parse_summary(healthy_summary)
     assert page.zones[0].own_status is page.zones[0].status is Status.MAJOR
     assert page.unexplained_status is Status.OK  # the zone explains it
 
 
-def test_problem_reported_only_on_the_page_or_global_group(summary: dict[str, Any]) -> None:
-    _healthy(summary)["status_page"]["current_incident_type"] = "major"
-    assert parse_summary(summary).unexplained_status is Status.MAJOR
-    summary["status_page"]["current_incident_type"] = None
-    summary["services"][0]["current_incident_type"] = "minor"
-    assert parse_summary(summary).unexplained_status is Status.MINOR
+def test_problem_reported_only_on_the_page_or_global_group(healthy_summary: dict[str, Any]) -> None:
+    healthy_summary["status_page"]["current_incident_type"] = "major"
+    assert parse_summary(healthy_summary).unexplained_status is Status.MAJOR
+    healthy_summary["status_page"]["current_incident_type"] = None
+    healthy_summary["services"][0]["current_incident_type"] = "minor"
+    assert parse_summary(healthy_summary).unexplained_status is Status.MINOR
 
 
 def test_problem_explained_by_a_service_or_notice_is_not_repeated(summary: dict[str, Any]) -> None:
@@ -118,12 +109,7 @@ class FakeResponse(requests.Response):
 def test_every_failure_raises_statuspal_error(
     config: Config, monkeypatch: pytest.MonkeyPatch, outcome: Exception | FakeResponse
 ) -> None:
-    def get(*_args: object, **_kwargs: object) -> FakeResponse:
-        if isinstance(outcome, Exception):
-            raise outcome
-        return outcome
-
-    monkeypatch.setattr(requests.Session, "get", get)
+    monkeypatch.setattr(requests.Session, "get", Mock(side_effect=[outcome]))
     with pytest.raises(StatusPalError):
         StatusPalClient(config).fetch()
 

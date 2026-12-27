@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from unittest.mock import Mock
 
 import pytest
 from flask.testing import FlaskClient
@@ -19,10 +20,7 @@ def client(config: Config, page: StatusPage) -> FlaskClient:
 
 @pytest.fixture
 def broken_client(config: Config) -> FlaskClient:
-    def fetch() -> StatusPage:
-        raise StatusPalError("down")
-
-    return create_app(config, fetch).test_client()
+    return create_app(config, Mock(side_effect=StatusPalError("down"))).test_client()
 
 
 def test_index_and_health(client: FlaskClient) -> None:
@@ -87,10 +85,8 @@ def test_errors_are_json(client: FlaskClient) -> None:
 
 
 def test_bugs_do_not_leak_details(config: Config) -> None:
-    def fetch() -> StatusPage:
-        raise RuntimeError("secret detail")
-
-    response = create_app(config, fetch).test_client().get("/api/v1/")
+    client = create_app(config, Mock(side_effect=RuntimeError("secret detail"))).test_client()
+    response = client.get("/api/v1/")
     assert (response.status_code, response.get_json()) == (500, {"error": "internal_server_error"})
 
 

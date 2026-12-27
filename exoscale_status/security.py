@@ -54,14 +54,11 @@ def secure(app: Flask, config: Config) -> None:
     limiter = RateLimiter(config.rate_limit_per_minute)
 
     @app.before_request
-    def limit_rate() -> Response | None:
+    def limit_rate() -> tuple[Response, int, dict[str, str]] | None:
         # Health checks must succeed even when a proxy hides all the clients.
         if request.path == "/healthz" or limiter.allow(request.remote_addr or ""):
             return None
-        response = jsonify(error="too_many_requests")
-        response.status_code = 429
-        response.headers["Retry-After"] = str(WINDOW_SECONDS)
-        return response
+        return jsonify(error="too_many_requests"), 429, {"Retry-After": str(WINDOW_SECONDS)}
 
     @app.after_request
     def add_headers(response: Response) -> Response:

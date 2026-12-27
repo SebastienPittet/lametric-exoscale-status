@@ -39,12 +39,17 @@ def page(summary: dict[str, Any]) -> StatusPage:
 
 
 @pytest.fixture
-def healthy_page(summary: dict[str, Any]) -> StatusPage:
-    """The same page, on a good day."""
+def healthy_summary(summary: dict[str, Any]) -> dict[str, Any]:
+    """The same JSON, on a good day."""
     for notices in ("incidents", "maintenances", "upcoming_maintenances"):
         summary[notices] = []
     summary["status_page"]["current_incident_type"] = None
-    for zone in summary["services"]:
-        for service in zone["children"]:
+    for entry in summary["services"]:
+        for service in entry["children"]:
             service["current_incident_type"] = None
-    return parse_summary(summary)
+    return summary
+
+
+@pytest.fixture
+def healthy_page(healthy_summary: dict[str, Any]) -> StatusPage:
+    return parse_summary(healthy_summary)

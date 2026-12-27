@@ -18,7 +18,6 @@ version = { attr = "exoscale_status.__version__" }
 dependencies = { file = ["requirements.txt"] }
 
 [tool.pytest.ini_options]
-pythonpath = "."
 testpaths = "tests"
 addopts = "-q"
 
@@ -27,7 +26,6 @@ strict = true
 python_version = "3.12"
 
 [tool.ruff]
-target-version = "py312"
 line-length = 100
 
 [tool.ruff.lint]
@@ -35,5 +33,4 @@ line-length = 100
 extend-select = ["I", "B", "UP", "S"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S101", "S105", "S106"]
-"exoscale_status/gunicorn_conf.py" = ["S104"]
+"tests/*" = ["S101"]

@@ -29,5 +29,5 @@ ok = "120"            # green arrow up
 minor = "1067"        # yellow arrow down
 major = "124"         # red arrow down
 critical = "2715"     # fire
-maintenance = "7419"  # animated red clock
+maintenance = "93"    # tools
 unknown = "625"       # question mark

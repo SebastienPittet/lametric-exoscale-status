@@ -45,22 +45,23 @@ Geneva.
 
 ### What the clock shows
 
-The screen is small, so the clock only tells that something happens, or will
-happen, and where. The icon tells how serious it is. The details are on the
-[status page](https://exoscalestatus.com).
+The screen is small, so the icon tells what happens and the text only tells
+where, or when. The details are on the [status page](https://exoscalestatus.com).
 
-| Text | Meaning |
-| --- | --- |
-| `HEALTHY` | No problem in what the user follows |
-| `Incident CH-DK-2` | Incident in one zone (`Global` for the global services) |
-| `Incident 3 zones` | Incidents of the same severity in several zones |
-| `Incident` | Incident that StatusPal does not tie to a zone |
-| `Maint. CH-DK-2` | Ongoing maintenance |
-| `Maint. 05 Jan` | Next maintenance planned within 7 days |
-| `exoscalestatus.com` | Shown last, when there is an incident or a maintenance |
-| `Check settings` | A setting names something that does not exist, or selects nothing |
-| `No data` | StatusPal cannot be reached |
+| Icon | Text | Meaning |
+| --- | --- | --- |
+| Green arrow up | `HEALTHY` | No incident in what the user follows |
+| Fire | `CH-DK-2` | Critical incident |
+| Red arrow down | `CH-DK-2` | Major incident |
+| Yellow arrow down | `CH-DK-2` | Minor incident |
+| Tools | `CH-DK-2` | Ongoing maintenance |
+| Tools | `05 Jan` | Next maintenance planned within 7 days |
+| Exoscale | `exoscalestatus.com` | Shown last, when there is an incident or a maintenance |
+| Question mark | `Check settings` | A setting names something that does not exist, or selects nothing |
+| Question mark | `No data` | StatusPal cannot be reached |
 
+The place is a zone, `Global` for the global services, `3 zones` when there are
+several, or `Exoscale` when StatusPal does not tell where.
 A zone appears once, with its most severe problem.
 
 ### LaMetric app

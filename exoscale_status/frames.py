@@ -55,7 +55,7 @@ def status_frames(
 
 
 def _problem_frames(page: StatusPage, config: Config, now: datetime) -> list[Frame]:
-    """One frame per level of severity: 'Incident CH-DK-2', 'Maint. 3 zones'."""
+    """One frame per level of severity: its icon, and 'CH-DK-2' or '3 zones'."""
     current = [*page.incidents, *(n for n in page.maintenances if not n.is_upcoming(now))]
     reports = [
         (NOWHERE, page.unexplained_status),
@@ -71,8 +71,7 @@ def _problem_frames(page: StatusPage, config: Config, now: datetime) -> list[Fra
     for status in sorted(Status, key=lambda status: status.severity, reverse=True):
         places = [place for place, worst_one in status_by_place.items() if worst_one is status]
         if places and status is not Status.OK:
-            kind = "Maint." if status is Status.MAINTENANCE else "Incident"
-            text = f"{kind} {_summarize(places)}".strip()
+            text = _summarize(places) or config.title
             frames.append(Frame(icon=config.icons[status], text=text))
     return frames
 
@@ -90,6 +89,7 @@ def _places(notice: Notice, page: StatusPage) -> list[str]:
 
 
 def _summarize(places: Sequence[str]) -> str:
+    """'CH-DK-2', '3 zones', or nothing when no place is known."""
     named = [place for place in places if place != NOWHERE]
     if len(named) > 1:
         return f"{len(named)} zones"
@@ -99,7 +99,7 @@ def _summarize(places: Sequence[str]) -> str:
 def _upcoming_maintenance_frames(
     page: StatusPage, config: Config, now: datetime
 ) -> list[Frame]:
-    """At most one frame, with the date of the next maintenance: 'Maint. 05 Jan'."""
+    """At most one frame, with the date of the next maintenance: '05 Jan'."""
     horizon = now + timedelta(days=config.maintenance_days_ahead)
     dates = [
         notice.starts_at
@@ -109,4 +109,4 @@ def _upcoming_maintenance_frames(
     if not dates:
         return []
     date = min(dates).astimezone(page.time_zone)
-    return [Frame(icon=config.icons[Status.MAINTENANCE], text=f"Maint. {date:%d %b}")]
+    return [Frame(icon=config.icons[Status.MAINTENANCE], text=f"{date:%d %b}")]

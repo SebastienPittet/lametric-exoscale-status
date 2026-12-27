@@ -32,7 +32,7 @@ def test_clock_applies_the_settings(client: FlaskClient) -> None:
     response = client.get("/api/v1/?global=none&zones=CH-DK-2&services=Compute")
     assert [frame["text"] for frame in response.get_json()["frames"]] == [
         "Exoscale",
-        "Incident CH-DK-2",
+        "CH-DK-2",
         "exoscalestatus.com",
     ]
 

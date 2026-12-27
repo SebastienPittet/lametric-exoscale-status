@@ -60,6 +60,29 @@ def test_service_in_trouble_without_notice(page: StatusPage, config: Config) -> 
     ]
 
 
+def test_maintenance_does_not_hide_an_outage(page: StatusPage, config: Config) -> None:
+    maintenance = replace(page.maintenances[0], title="Upgrade", service_ids=frozenset({"3", "32"}))
+    page = Selection.parse({"zones": "CH-DK-2"}).apply(
+        replace(page, incidents=(), maintenances=(maintenance,))
+    )
+    assert status_frames(page, config, NOW)[1:] == [
+        {"icon": config.icons[Status.MAJOR], "text": "CH-DK-2 Compute"},
+        {"icon": config.icons[Status.MAINTENANCE], "text": "Ongoing: CH-DK-2: Upgrade"},
+    ]
+
+
+def test_problem_of_a_whole_zone(healthy_page: StatusPage, config: Config) -> None:
+    zone = replace(healthy_page.zones[0], own_status=Status.MAJOR)
+    page = replace(healthy_page, zones=(zone, *healthy_page.zones[1:]))
+    assert texts(page, config) == ["Exoscale", "CH-GVA-2"]
+    assert texts(Selection.parse({"zones": "CH-DK-2"}).apply(page), config)[1:] == ["HEALTHY"]
+
+
+def test_problem_of_the_whole_page(healthy_page: StatusPage, config: Config) -> None:
+    page = replace(healthy_page, unexplained_status=Status.MAJOR)
+    assert texts(page, config) == ["Exoscale", "Status: major"]
+
+
 def test_many_zones_are_counted(page: StatusPage, config: Config) -> None:
     zones = tuple(replace(page.zones[0], name=f"ZONE-{n}") for n in range(4))
     page = replace(page, zones=zones, incidents=page.incidents[:1])
@@ -74,6 +97,12 @@ def test_nothing_selected(page: StatusPage, config: Config) -> None:
 def test_unknown_setting_is_reported(healthy_page: StatusPage, config: Config) -> None:
     frames = status_frames(healthy_page, config, NOW, ["atlantis"])
     assert [f["text"] for f in frames] == ["Exoscale", "Unknown setting: atlantis", "HEALTHY"]
+
+
+def test_unknown_settings_leave_room_for_incidents(page: StatusPage, config: Config) -> None:
+    frames = status_frames(page, config, NOW, [f"typo-{n}" for n in range(30)])
+    assert frames[1]["text"].startswith("Unknown setting: typo-0, typo-1")
+    assert frames[2]["text"] == "[CH-DK-2] Compute outage"
 
 
 def test_limits(page: StatusPage, config: Config) -> None:

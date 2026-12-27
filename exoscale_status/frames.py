@@ -36,14 +36,20 @@ def status_frames(
     icons = config.icons
     problems = [
         *_incident_frames(page, icons),
-        *_ongoing_maintenance_frames(page, icons, now),
         *_unexplained_frames(page, icons, now),
+        *_ongoing_maintenance_frames(page, icons, now),
     ]
     if not page.services:
         problems.append(_frame(icons[Status.UNKNOWN], "Nothing selected"))
 
+    warnings = []
+    if unknown_names:  # a single frame, to leave room for the incidents
+        warnings.append(
+            _frame(icons[Status.UNKNOWN], f"Unknown setting: {', '.join(unknown_names)}")
+        )
+
     frames = [
-        *(_frame(icons[Status.UNKNOWN], f"Unknown setting: {name}") for name in unknown_names),
+        *warnings,
         *(problems or [_frame(icons[Status.OK], "HEALTHY")]),
         *_upcoming_maintenance_frames(page, config, now),
     ]
@@ -95,9 +101,8 @@ def _ongoing_maintenance_frames(
 def _unexplained_frames(
     page: StatusPage, icons: dict[Status, str], now: datetime
 ) -> list[Frame]:
-    """Services in trouble that no current notice mentions."""
+    """Problems that no current notice explains."""
     current = [*page.incidents, *(n for n in page.maintenances if not n.is_upcoming(now))]
-    explained = {service_id for notice in current for service_id in notice.service_ids}
     named_services = [
         *((service.name, service) for service in page.global_services),
         *(
@@ -106,11 +111,16 @@ def _unexplained_frames(
             for service in zone.services
         ),
     ]
-    return [
-        _frame(icons[service.status], name)
-        for name, service in named_services
-        if service.status is not Status.OK and not service.ids & explained
+    problems = [
+        (f"Status: {page.unexplained_status}", page.unexplained_status),
+        *((zone.name, zone.own_status) for zone in page.zones),
+        *(
+            (name, service.status)
+            for name, service in named_services
+            if not any(notice.explains(service.status, service.ids) for notice in current)
+        ),
     ]
+    return [_frame(icons[status], text) for text, status in problems if status is not Status.OK]
 
 
 def _upcoming_maintenance_frames(

@@ -8,6 +8,9 @@ from datetime import datetime
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
+#: Top-level entry of StatusPal that groups the services not tied to a zone.
+GLOBAL_GROUP = "Global"
+
 
 class Status(StrEnum):
     """Status of a service or a notice, from the least to the most severe."""
@@ -56,6 +59,8 @@ class Zone:
     id: str
     name: str
     services: tuple[Service, ...]
+    #: Problem reported on the zone itself that no service or notice explains.
+    own_status: Status = Status.OK
 
     @property
     def slug(self) -> str:
@@ -63,7 +68,7 @@ class Zone:
 
     @property
     def status(self) -> Status:
-        return worst(service.status for service in self.services)
+        return worst([self.own_status, *(service.status for service in self.services)])
 
 
 @dataclass(frozen=True)
@@ -85,18 +90,38 @@ class Notice:
     def is_upcoming(self, now: datetime) -> bool:
         return self.starts_at is not None and self.starts_at > now
 
+    def explains(self, status: Status, ids: frozenset[str]) -> bool:
+        """Tell whether this notice accounts for the status of a service or zone.
+
+        A maintenance does not explain an outage: it must be at least as severe.
+        """
+        return bool(self.service_ids & ids) and self.status.severity >= status.severity
+
 
 @dataclass(frozen=True)
 class StatusPage:
     """Snapshot of the status page, or of the part of it a user selected."""
 
-    status: Status
     time_zone: ZoneInfo
     fetched_at: datetime
     global_services: tuple[Service, ...]
     zones: tuple[Zone, ...]
     incidents: tuple[Notice, ...]
     maintenances: tuple[Notice, ...]
+    #: Problem reported on the page as a whole, without telling what is affected.
+    unexplained_status: Status = Status.OK
+
+    @property
+    def status(self) -> Status:
+        """Most severe status of what the page contains."""
+        return worst(
+            [
+                self.unexplained_status,
+                *(service.status for service in self.global_services),
+                *(zone.status for zone in self.zones),
+                *(incident.status for incident in self.incidents),
+            ]
+        )
 
     @property
     def services(self) -> tuple[Service, ...]:

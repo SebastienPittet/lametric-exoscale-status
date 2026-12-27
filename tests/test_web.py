@@ -5,6 +5,7 @@ from dataclasses import replace
 import pytest
 from flask.testing import FlaskClient
 
+from exoscale_status import security
 from exoscale_status.config import Config
 from exoscale_status.models import StatusPage
 from exoscale_status.statuspal import StatusPalError
@@ -64,6 +65,11 @@ def test_json_endpoints(client: FlaskClient) -> None:
     assert maintenance["ends_at"] == "2026-01-02T12:00:00+00:00"
 
 
+def test_status_follows_the_selection(client: FlaskClient) -> None:
+    status = client.get("/api/v1/status?global=none&zones=DE-FRA-1&services=API").get_json()
+    assert (status["current_status"], status["active_incidents"]) == ("operational", 0)
+
+
 def test_statuspal_down(broken_client: FlaskClient) -> None:
     clock = broken_client.get("/api/v1/")
     assert clock.status_code == 200
@@ -93,6 +99,14 @@ def test_security_headers(client: FlaskClient, path: str) -> None:
     headers = client.get(path).headers
     assert headers["X-Content-Type-Options"] == "nosniff"
     assert headers["Cache-Control"] == "no-store"
+
+
+def test_rate_limiter_memory_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(security, "MAX_CLIENTS", 2)
+    limiter = security.RateLimiter(1)
+    assert [limiter.allow(client) for client in ("a", "b", "c")] == [True] * 3
+    assert len(limiter._requests) == 2
+    assert not limiter.allow("c")
 
 
 def test_rate_limit(config: Config, page: StatusPage) -> None:

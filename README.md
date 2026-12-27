@@ -36,6 +36,8 @@ All `/api/v1/` endpoints except `options` accept these query parameters:
 - Values are comma-separated names, as listed by `/api/v1/options`. Case does
   not matter, and `object-storage-sos` works too.
 - Empty or missing means **everything**; `none` means **nothing**.
+- Without the `global` parameter, `services` may also name global services: this
+  keeps clocks installed before `global` existed working.
 - A name that does not exist shows `Unknown setting: …` on the clock.
 
 `/api/v1/?global=none&zones=CH-GVA-2&services=Compute` only follows Compute in
@@ -44,8 +46,8 @@ Geneva.
 ### What the clock shows
 
 1. Incidents, the most severe first
-2. Ongoing maintenances
-3. Services in trouble that no incident or maintenance explains
+2. Problems that no incident or maintenance explains
+3. Ongoing maintenances
 4. `HEALTHY`, when there is none of the above
 5. Maintenances of the next 7 days, in the time zone of the status page
 

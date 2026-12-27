@@ -11,6 +11,8 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from exoscale_status.config import Config
 
 WINDOW_SECONDS = 60
+#: Bounds the memory used when requests come from very many addresses.
+MAX_CLIENTS = 10_000
 
 HEADERS = {
     "Cache-Control": "no-store",
@@ -37,6 +39,8 @@ class RateLimiter:
             if now >= self._window_ends_at:
                 self._requests.clear()
                 self._window_ends_at = now + WINDOW_SECONDS
+            if client not in self._requests and len(self._requests) >= MAX_CLIENTS:
+                del self._requests[next(iter(self._requests))]  # forget the oldest one
             self._requests[client] += 1
             return self._requests[client] <= self._max_requests
 

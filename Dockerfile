@@ -13,8 +13,9 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir --disable-pip-version-check -r requirements.txt
 
-# The code stays owned by root: the application cannot modify itself.
-COPY exoscale_status/ ./exoscale_status/
+# The code stays owned by root, so the application cannot modify itself, and is
+# readable whatever the file permissions on the machine that builds the image.
+COPY --chmod=u=rwX,go=rX exoscale_status/ ./exoscale_status/
 
 RUN addgroup -S app && adduser -S -G app app
 USER app

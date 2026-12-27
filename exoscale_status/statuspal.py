@@ -5,6 +5,7 @@ The API is open data: no credentials are needed, and none are sent.
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -15,12 +16,9 @@ from urllib3 import Retry
 
 from exoscale_status import __version__
 from exoscale_status.config import Config
-from exoscale_status.models import Notice, Service, Status, StatusPage, Zone, worst
+from exoscale_status.models import GLOBAL_GROUP, Notice, Service, Status, StatusPage, Zone, worst
 
 logger = logging.getLogger(__name__)
-
-#: Top-level entry that groups the services not tied to a zone.
-GLOBAL_GROUP = "Global"
 
 #: StatusPal incident types; anything else is reported as UNKNOWN.
 STATUS_BY_TYPE = {
@@ -53,7 +51,7 @@ class StatusPalClient:
         retry = Retry(
             total=2,
             backoff_factor=0.2,
-            status_forcelist=(502, 503, 504),
+            status_forcelist=(429, 500, 502, 503, 504),
             respect_retry_after_header=False,  # it could block a worker for long
         )
         self._session.mount("https://", HTTPAdapter(max_retries=retry))
@@ -78,17 +76,7 @@ def parse_summary(payload: Json) -> StatusPage:
     Missing mandatory fields raise an exception on purpose: showing "status
     unavailable" is better than wrongly showing "healthy".
     """
-    global_services: list[Service] = []
-    zones: list[Zone] = []
-    for entry in payload["services"]:
-        children = tuple(_parse_service(child) for child in entry.get("children") or ())
-        if entry["name"] == GLOBAL_GROUP:
-            global_services.extend(children)
-        elif children:
-            zones.append(Zone(id=str(entry["id"]), name=entry["name"], services=children))
-        else:
-            global_services.append(_parse_service(entry))
-
+    now = datetime.now(UTC)
     notices = [
         *(_parse_notice(raw) for raw in payload["incidents"]),
         *(
@@ -96,20 +84,55 @@ def parse_summary(payload: Json) -> StatusPage:
             for raw in (*payload["maintenances"], *payload["upcoming_maintenances"])
         ),
     ]
+    current = [notice for notice in notices if not notice.is_upcoming(now)]
+
+    global_services: list[Service] = []
+    zones: list[Zone] = []
+    unexplained = Status.OK
+    for entry in payload["services"]:
+        children = tuple(_parse_service(child) for child in entry.get("children") or ())
+        own_status = _unexplained_status(entry, children, current)
+        if entry["name"] == GLOBAL_GROUP:
+            global_services.extend(children)
+            unexplained = own_status
+        elif children:
+            zones.append(Zone(str(entry["id"]), entry["name"], children, own_status))
+        else:
+            global_services.append(_parse_service(entry))
+
     page = payload["status_page"]
+    page_status = _parse_status(page["current_incident_type"])
+    known = worst(
+        item.status for items in (global_services, zones, current) for item in items
+    )
+    if page_status.severity > known.severity:
+        unexplained = worst([unexplained, page_status])
+
     return StatusPage(
-        status=_parse_status(page["current_incident_type"]),
         time_zone=ZoneInfo(page.get("time_zone") or "UTC"),
-        fetched_at=datetime.now(UTC),
+        fetched_at=now,
         global_services=tuple(global_services),
         zones=tuple(zones),
         incidents=tuple(n for n in notices if n.status is not Status.MAINTENANCE),
         maintenances=tuple(n for n in notices if n.status is Status.MAINTENANCE),
+        unexplained_status=unexplained,
     )
 
 
 def _parse_status(incident_type: str | None) -> Status:
     return STATUS_BY_TYPE.get(incident_type, Status.UNKNOWN)
+
+
+def _unexplained_status(
+    entry: Json, children: Sequence[Service], notices: Sequence[Notice]
+) -> Status:
+    """Status of a zone or group, or OK if a service or a notice accounts for it."""
+    status = _parse_status(entry["current_incident_type"])
+    if status.severity <= worst(child.status for child in children).severity:
+        return Status.OK
+    if any(notice.explains(status, frozenset([str(entry["id"])])) for notice in notices):
+        return Status.OK
+    return status
 
 
 def _parse_service(raw: Json) -> Service:

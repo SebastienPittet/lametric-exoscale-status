@@ -7,13 +7,16 @@ Each setting is a comma-separated list of names, as shown on the status page:
 - ``services``: services followed in those zones, e.g. ``Compute,API``
 
 An empty setting means "everything" and ``none`` means "nothing".
+
+``global`` did not exist in the first versions of the app: when it is missing,
+``services`` may also name global services, and ``zones`` the "Global" group.
 """
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
-from exoscale_status.models import Notice, StatusPage, slugify
+from exoscale_status.models import GLOBAL_GROUP, Notice, StatusPage, slugify
 
 NOTHING = "none"
 
@@ -39,20 +42,21 @@ class Choice:
 class Selection:
     """The three settings of a user; by default, follow everything."""
 
-    global_services: Choice = Choice()
+    global_services: Choice | None = None
     zones: Choice = Choice()
     services: Choice = Choice()
 
     @classmethod
     def parse(cls, settings: Mapping[str, str]) -> Selection:
         return cls(
-            global_services=Choice.parse(settings.get("global", "")),
+            global_services=Choice.parse(settings["global"]) if "global" in settings else None,
             zones=Choice.parse(settings.get("zones", "")),
             services=Choice.parse(settings.get("services", "")),
         )
 
     def apply(self, page: StatusPage) -> StatusPage:
         """Return the page reduced to what the user follows."""
+        global_services = self._global_choice(page)
         zones = (
             replace(
                 zone,
@@ -64,7 +68,7 @@ class Selection:
         selected = replace(
             page,
             global_services=tuple(
-                s for s in page.global_services if self.global_services.includes(s.slug)
+                s for s in page.global_services if global_services.includes(s.slug)
             ),
             zones=tuple(zone for zone in zones if zone.services),
         )
@@ -76,11 +80,22 @@ class Selection:
 
     def unknown_names(self, page: StatusPage) -> list[str]:
         """Return the names that do not exist on the page (typo, renamed service)."""
+        global_services = {s.slug for s in page.global_services}
+        zones = {zone.slug for zone in page.zones}
+        services = {s.slug for zone in page.zones for s in zone.services}
+        if self.global_services is None:
+            zones.add(slugify(GLOBAL_GROUP))
+            services |= global_services
         return sorted(
-            self.global_services.unknown({s.slug for s in page.global_services})
-            | self.zones.unknown({zone.slug for zone in page.zones})
-            | self.services.unknown({s.slug for zone in page.zones for s in zone.services})
+            self._global_choice(page).unknown(global_services)
+            | self.zones.unknown(zones)
+            | self.services.unknown(services)
         )
+
+    def _global_choice(self, page: StatusPage) -> Choice:
+        if self.global_services is not None:
+            return self.global_services
+        return Choice(self.services.slugs & {s.slug for s in page.global_services})
 
 
 def _concerns(notice: Notice, page: StatusPage, selected: StatusPage) -> bool:

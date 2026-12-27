@@ -75,3 +75,15 @@ def test_notice_without_precise_service(
 def test_unknown_names(page: StatusPage) -> None:
     selection = Selection.parse({"zones": "CH-GVA-2,Atlantis", "global": "none"})
     assert selection.unknown_names(page) == ["atlantis"]
+
+
+def test_clock_installed_before_the_global_setting(page: StatusPage) -> None:
+    selection = Selection.parse({"services": "Portal,Compute", "zones": "Global,CH-DK-2"})
+    assert [s.name for s in selection.apply(page).services] == ["Portal", "Compute"]
+    assert selection.unknown_names(page) == []
+
+
+def test_services_do_not_name_global_ones_when_global_is_set(page: StatusPage) -> None:
+    selection = Selection.parse({"services": "Portal", "global": ""})
+    assert len(selection.apply(page).global_services) == 3
+    assert selection.unknown_names(page) == ["portal"]

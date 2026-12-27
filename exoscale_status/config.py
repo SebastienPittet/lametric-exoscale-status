@@ -28,6 +28,7 @@ class Config:
     rate_limit_per_minute: int
     trusted_proxies: int
     title: str
+    status_page: str
     maintenance_days_ahead: int
     logo: str
     icons: dict[Status, str]
@@ -59,6 +60,7 @@ def load_config(path: Path | None = None) -> Config:
             rate_limit_per_minute=int(server["rate_limit_per_minute"]),
             trusted_proxies=int(server["trusted_proxies"]),
             title=str(clock["title"]),
+            status_page=str(clock["status_page"]),
             maintenance_days_ahead=int(clock["maintenance_days_ahead"]),
             logo=str(icons["logo"]),
             icons={status: str(icons[status.value]) for status in Status},

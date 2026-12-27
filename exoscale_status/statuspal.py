@@ -5,6 +5,7 @@ The API is open data: no credentials are needed, and none are sent.
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -15,7 +16,7 @@ from urllib3 import Retry
 
 from exoscale_status import __version__
 from exoscale_status.config import Config
-from exoscale_status.models import Notice, Service, Status, StatusPage, Zone, unexplained, worst
+from exoscale_status.models import Notice, Service, Status, StatusPage, Zone, worst
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +94,7 @@ def parse_summary(payload: Json) -> StatusPage:
     group_status = Status.OK
     for entry in payload["services"]:
         children = tuple(_parse_service(child) for child in entry.get("children") or ())
-        own_status = unexplained(
+        own_status = _unexplained(
             _parse_status(entry["current_incident_type"]),
             [
                 *(child.status for child in children),
@@ -109,7 +110,7 @@ def parse_summary(payload: Json) -> StatusPage:
             global_services.append(_parse_service(entry))
 
     page = payload["status_page"]
-    page_status = unexplained(
+    page_status = _unexplained(
         _parse_status(page["current_incident_type"]),
         (item.status for items in (global_services, zones, current) for item in items),
     )
@@ -126,6 +127,14 @@ def parse_summary(payload: Json) -> StatusPage:
 
 def _parse_status(incident_type: str | None) -> Status:
     return STATUS_BY_TYPE.get(incident_type, Status.UNKNOWN)
+
+
+def _unexplained(status: Status, causes: Iterable[Status]) -> Status:
+    """Return the status, or OK if one of its causes is at least as severe.
+
+    So an outage explains a minor problem, but a maintenance does not explain an outage.
+    """
+    return status if status.severity > worst(causes).severity else Status.OK
 
 
 def _parse_service(raw: Json) -> Service:

@@ -38,20 +38,30 @@ All `/api/v1/` endpoints except `options` accept these query parameters:
 - Empty or missing means **everything**; `none` means **nothing**.
 - Without the `global` parameter, `services` may also name global services: this
   keeps clocks installed before `global` existed working.
-- A name that does not exist shows `Unknown setting: …` on the clock.
+- A name that does not exist shows `Check settings` on the clock.
 
 `/api/v1/?global=none&zones=CH-GVA-2&services=Compute` only follows Compute in
 Geneva.
 
 ### What the clock shows
 
-1. Incidents, the most severe first
-2. Problems that no incident or maintenance explains
-3. Ongoing maintenances
-4. `HEALTHY`, when there is none of the above
-5. Maintenances of the next 7 days, in the time zone of the status page
+The screen is small, so the clock only tells that something happens, or will
+happen, and where. The icon tells how serious it is. The details are on the
+[status page](https://exoscalestatus.com).
 
-If StatusPal cannot be reached, the clock shows `Status unavailable`.
+| Text | Meaning |
+| --- | --- |
+| `HEALTHY` | No problem in what the user follows |
+| `Incident CH-DK-2` | Incident in one zone (`Global` for the global services) |
+| `Incident 3 zones` | Incidents of the same severity in several zones |
+| `Incident` | Incident that StatusPal does not tie to a zone |
+| `Maint. CH-DK-2` | Ongoing maintenance |
+| `Maint. 05 Jan` | Next maintenance planned within 7 days |
+| `exoscalestatus.com` | Shown last, when there is an incident or a maintenance |
+| `Check settings` | A setting names something that does not exist, or selects nothing |
+| `No data` | StatusPal cannot be reached |
+
+A zone appears once, with its most severe problem.
 
 ### LaMetric app
 

@@ -1,4 +1,9 @@
-"""Turn a status page into the frames displayed by a LaMetric Time clock."""
+"""Turn a status page into the frames displayed by a LaMetric Time clock.
+
+About 7 characters fit next to an icon; the clock scrolls longer texts. So the
+icon tells how serious a problem is, the text only tells where, and the status
+page gives the details.
+"""
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -6,12 +11,13 @@ from datetime import datetime, timedelta
 from typing import TypedDict
 
 from exoscale_status.config import Config
-from exoscale_status.models import Notice, Status, StatusPage, unexplained
+from exoscale_status.models import Notice, Status, StatusPage, worst
 
-MAX_FRAMES = 15
-MAX_TEXT_LENGTH = 80
-#: Beyond this number of zones, show how many there are instead of their names.
-MAX_ZONE_NAMES = 3
+#: How to call the place of the global services, and of a problem tied to nothing.
+GLOBAL = "Global"
+NOWHERE = ""
+
+MAX_PLACE_LENGTH = 12
 
 
 class Frame(TypedDict):
@@ -24,8 +30,9 @@ class Frame(TypedDict):
 def unavailable_frames(config: Config) -> list[Frame]:
     """Frames shown when the status page cannot be read."""
     return [
-        _frame(config.logo, config.title),
-        _frame(config.icons[Status.UNKNOWN], "Status unavailable"),
+        Frame(icon=config.logo, text=config.title),
+        Frame(icon=config.icons[Status.UNKNOWN], text="No data"),
+        Frame(icon=config.logo, text=config.status_page),
     ]
 
 
@@ -33,93 +40,73 @@ def status_frames(
     page: StatusPage, config: Config, now: datetime, unknown_names: Sequence[str] = ()
 ) -> list[Frame]:
     """Frames describing the page selected by a user, the most urgent first."""
-    icons = config.icons
-    ongoing = [notice for notice in page.maintenances if not notice.is_upcoming(now)]
-    problems = [
-        *_incident_frames(page, icons),
-        *_unexplained_frames(page, icons, [*page.incidents, *ongoing]),
-        *(_frame(icons[Status.MAINTENANCE], f"Ongoing: {describe(n, page)}") for n in ongoing),
-    ]
-    if not page.services:
-        problems.append(_frame(icons[Status.UNKNOWN], "Nothing selected"))
+    problems = _problem_frames(page, config, now)
+    upcoming = _upcoming_maintenance_frames(page, config, now)
 
-    frames = [_frame(config.logo, config.title)]
-    if unknown_names:  # a single frame, to leave room for the incidents
-        text = f"Unknown setting: {', '.join(unknown_names)}"
-        frames.append(_frame(icons[Status.UNKNOWN], text))
-    frames += problems or [_frame(icons[Status.OK], "HEALTHY")]
-    frames += _upcoming_maintenance_frames(page, config, now)
-
-    if len(frames) > MAX_FRAMES:
-        hidden = len(frames) - MAX_FRAMES + 1
-        frames[MAX_FRAMES - 1 :] = [_frame(icons[Status.UNKNOWN], f"+{hidden} more")]
+    frames = [Frame(icon=config.logo, text=config.title)]
+    if unknown_names or not page.services:
+        frames.append(Frame(icon=config.icons[Status.UNKNOWN], text="Check settings"))
+    if page.services and not problems:
+        frames.append(Frame(icon=config.icons[Status.OK], text="HEALTHY"))
+    frames += [*problems, *upcoming]
+    if problems or upcoming:
+        frames.append(Frame(icon=config.logo, text=config.status_page))
     return frames
 
 
-def describe(notice: Notice, page: StatusPage) -> str:
-    """Title of the notice, preceded by the affected zones it does not mention."""
-    zones = [
+def _problem_frames(page: StatusPage, config: Config, now: datetime) -> list[Frame]:
+    """One frame per level of severity: 'Incident CH-DK-2', 'Maint. 3 zones'."""
+    current = [*page.incidents, *(n for n in page.maintenances if not n.is_upcoming(now))]
+    reports = [
+        (NOWHERE, page.unexplained_status),
+        *((GLOBAL, service.status) for service in page.global_services),
+        *((zone.name, zone.status) for zone in page.zones),
+        *((place, notice.status) for notice in current for place in _places(notice, page)),
+    ]
+    status_by_place: dict[str, Status] = {}
+    for place, status in reports:
+        status_by_place[place] = worst([status, status_by_place.get(place, Status.OK)])
+
+    frames = []
+    for status in sorted(Status, key=lambda status: status.severity, reverse=True):
+        places = [place for place, worst_one in status_by_place.items() if worst_one is status]
+        if places and status is not Status.OK:
+            kind = "Maint." if status is Status.MAINTENANCE else "Incident"
+            text = f"{kind} {_summarize(places)}".strip()
+            frames.append(Frame(icon=config.icons[status], text=text))
+    return frames
+
+
+def _places(notice: Notice, page: StatusPage) -> list[str]:
+    """Where the notice applies: from its services, else its zones, else nowhere."""
+    places = [
         zone.name
         for zone in page.zones
-        if zone.name not in notice.title
-        and (
-            zone.id in notice.service_ids
-            or any(service.ids & notice.service_ids for service in zone.services)
-        )
+        if any(service.ids & notice.service_ids for service in zone.services)
     ]
-    if not zones:
-        return notice.title
-    where = ", ".join(zones) if len(zones) <= MAX_ZONE_NAMES else f"{len(zones)} zones"
-    return f"{where}: {notice.title}"
+    if any(service.ids & notice.service_ids for service in page.global_services):
+        places.append(GLOBAL)
+    return places or [z.name for z in page.zones if z.id in notice.service_ids] or [NOWHERE]
 
 
-def _frame(icon: str, text: str) -> Frame:
-    if len(text) > MAX_TEXT_LENGTH:
-        text = text[: MAX_TEXT_LENGTH - 1] + "…"
-    return Frame(icon=icon, text=text)
-
-
-def _incident_frames(page: StatusPage, icons: dict[Status, str]) -> list[Frame]:
-    incidents = sorted(page.incidents, key=lambda n: n.status.severity, reverse=True)
-    return [_frame(icons[n.status], describe(n, page)) for n in incidents]
-
-
-def _unexplained_frames(
-    page: StatusPage, icons: dict[Status, str], current: Sequence[Notice]
-) -> list[Frame]:
-    """Problems that no current notice explains."""
-    services = [
-        *((service.name, service) for service in page.global_services),
-        *(
-            (f"{zone.name} {service.name}", service)
-            for zone in page.zones
-            for service in zone.services
-        ),
-    ]
-    problems = [
-        (f"Status: {page.unexplained_status}", page.unexplained_status),
-        *((zone.name, zone.own_status) for zone in page.zones),
-        *(
-            (name, unexplained(s.status, (n.status for n in current if n.service_ids & s.ids)))
-            for name, s in services
-        ),
-    ]
-    return [_frame(icons[status], text) for text, status in problems if status is not Status.OK]
+def _summarize(places: Sequence[str]) -> str:
+    named = [place for place in places if place != NOWHERE]
+    if len(named) > 1:
+        return f"{len(named)} zones"
+    return "".join(named)[:MAX_PLACE_LENGTH]
 
 
 def _upcoming_maintenance_frames(
     page: StatusPage, config: Config, now: datetime
 ) -> list[Frame]:
+    """At most one frame, with the date of the next maintenance: 'Maint. 05 Jan'."""
     horizon = now + timedelta(days=config.maintenance_days_ahead)
-    upcoming = sorted(
-        (notice.starts_at, describe(notice, page))
+    dates = [
+        notice.starts_at
         for notice in page.maintenances
         if notice.starts_at and now < notice.starts_at <= horizon
-    )
-    return [
-        _frame(
-            config.icons[Status.MAINTENANCE],
-            f"{starts_at.astimezone(page.time_zone):%d %b %H:%M} {text}",
-        )
-        for starts_at, text in upcoming
     ]
+    if not dates:
+        return []
+    date = min(dates).astimezone(page.time_zone)
+    return [Frame(icon=config.icons[Status.MAINTENANCE], text=f"Maint. {date:%d %b}")]

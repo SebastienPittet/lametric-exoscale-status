@@ -32,13 +32,14 @@ def test_clock_applies_the_settings(client: FlaskClient) -> None:
     response = client.get("/api/v1/?global=none&zones=CH-DK-2&services=Compute")
     assert [frame["text"] for frame in response.get_json()["frames"]] == [
         "Exoscale",
-        "[CH-DK-2] Compute outage",
+        "Incident CH-DK-2",
+        "exoscalestatus.com",
     ]
 
 
 def test_clock_reports_unknown_settings(client: FlaskClient) -> None:
     frames = client.get("/api/v1/?zones=<script>").get_json()["frames"]
-    assert frames[1]["text"] == "Unknown setting: script"
+    assert frames[1]["text"] == "Check settings"
 
 
 def test_options(client: FlaskClient) -> None:
@@ -71,7 +72,7 @@ def test_status_follows_the_selection(client: FlaskClient) -> None:
 def test_statuspal_down(broken_client: FlaskClient) -> None:
     clock = broken_client.get("/api/v1/")
     assert clock.status_code == 200
-    assert clock.get_json()["frames"][1]["text"] == "Status unavailable"
+    assert clock.get_json()["frames"][1]["text"] == "No data"
     response = broken_client.get("/api/v1/zones")
     assert (response.status_code, response.get_json()) == (503, {"error": "upstream_unavailable"})
     assert broken_client.get("/healthz").status_code == 200

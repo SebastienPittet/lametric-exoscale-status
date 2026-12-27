@@ -29,14 +29,6 @@ def worst(statuses: Iterable[Status]) -> Status:
     return max(statuses, key=lambda status: status.severity, default=Status.OK)
 
 
-def unexplained(status: Status, causes: Iterable[Status]) -> Status:
-    """Return the status, or OK if one of its causes is at least as severe.
-
-    So an outage explains a minor problem, but a maintenance does not explain an outage.
-    """
-    return status if status.severity > worst(causes).severity else Status.OK
-
-
 def slugify(name: str) -> str:
     """'Object Storage SOS' -> 'object-storage-sos'."""
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")

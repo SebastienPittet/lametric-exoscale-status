@@ -7,6 +7,7 @@ upcoming ones.
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,7 @@ def page(summary: dict[str, Any]) -> StatusPage:
 @pytest.fixture
 def healthy_summary(summary: dict[str, Any]) -> dict[str, Any]:
     """The same JSON, on a good day."""
+    summary = deepcopy(summary)
     for notices in ("incidents", "maintenances", "upcoming_maintenances"):
         summary[notices] = []
     summary["status_page"]["current_incident_type"] = None

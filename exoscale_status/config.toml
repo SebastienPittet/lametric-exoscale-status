@@ -17,6 +17,8 @@ trusted_proxies = 0
 
 [clock]
 title = "Exoscale"
+# Where to find the details, shown when something happens or is planned.
+status_page = "exoscalestatus.com"
 # Announce upcoming maintenances this many days ahead.
 maintenance_days_ahead = 7
 
